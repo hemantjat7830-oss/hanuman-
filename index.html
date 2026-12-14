@@ -4011,7 +4011,7 @@
           available:!!row.available,desc:row.description || ''
         }));
         const tableResult = await supabaseClient.from('dining_tables')
-          .select(cloudOwner ? 'id,enabled,qr_key' : 'id,enabled').order('id',{ascending:true});
+          .select('id,enabled,qr_key').order('id',{ascending:true});
         if (tableResult.error) throw tableResult.error;
         const labels = new Map(TABLES.map(t => [t.id,t]));
         const activeTables = (tableResult.data || []).filter(t => t.enabled).map(t => ({
@@ -4132,6 +4132,8 @@
         showToast('Owner dashboard unlocked securely.','emerald');
       }
       function installCloudActionHandlers() {
+        const resetDemo = document.getElementById('reset-demo-btn');
+        if (resetDemo) resetDemo.style.display = 'none';
         document.getElementById('owner-login-form').addEventListener('submit',async (e) => {
           e.preventDefault(); e.stopImmediatePropagation(); await ownerLoginFromForm();
         },true);
