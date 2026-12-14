@@ -1900,13 +1900,16 @@
 
       <form id="owner-login-form" class="modal-body form-stack">
         <div style="background:#FEF3C7; border:1px solid #F59E0B; border-radius:10px; padding:10px; font-size:12px; color:#78350F;">
-          <strong>Owner Secret PIN:</strong> Enter <code style="background:#FFF; padding:1px 6px; border-radius:4px; font-weight:800; color:#C2410C;">108</code> or <code style="background:#FFF; padding:1px 6px; border-radius:4px; font-weight:800; color:#C2410C;">1234</code> to switch to the Staff Operations &amp; QR Command Center.
+          <strong>Secure Owner Login:</strong> Sign in with the owner account created in Supabase Authentication. Staff access is checked against the account's server-managed owner role.
         </div>
-
         <div>
-          <label for="owner-pin-input" class="form-label">Enter Owner PIN *</label>
-          <input id="owner-pin-input" type="password" inputmode="numeric" required class="input-field"
-            style="text-align:center; font-size:20px; letter-spacing:0.25em; font-weight:800;" placeholder="&#8226;&#8226;&#8226;">
+          <label for="owner-email-input" class="form-label">Owner Email *</label>
+          <input id="owner-email-input" type="email" autocomplete="username" required class="input-field" placeholder="owner@example.com">
+        </div>
+        <div>
+          <label for="owner-pin-input" class="form-label">Password *</label>
+          <input id="owner-pin-input" type="password" autocomplete="current-password" required class="input-field"
+            style="text-align:center; font-size:16px; font-weight:700;" placeholder="Enter password">
         </div>
 
         <button type="submit" class="btn btn-saffron" style="width:100%; padding:12px;">
@@ -1993,6 +1996,7 @@
   <!-- ===================================================================== -->
   <!-- ZERO-DEPENDENCY APPLICATION LOGIC & PURE-JS QR GENERATOR              -->
   <!-- ===================================================================== -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
   <script>
     (function () {
       'use strict';
@@ -2003,7 +2007,7 @@
       const STORAGE_KEY = 'hanuman_dhaba_state_v4';
       const OWNER_AUTH_KEY = 'hanuman_dhaba_owner_auth_v4';
       const FB_CONFIG_KEY = 'hanuman_dhaba_fb_config_v1';
-      const OWNER_PINS = ['108', '1234'];
+      const OWNER_PINS = [];
       const CGST_RATE = 0.025;
       const SGST_RATE = 0.025;
 
@@ -3947,22 +3951,272 @@
         });
       }
 
+
+      // ---------------------------------------------------------------------
+      // 12A. SUPABASE CLOUD DATA, AUTH & REALTIME
+      // ---------------------------------------------------------------------
+      const SUPABASE_URL = 'https://ywvzoxnevmdmyvemyhga.supabase.co';
+      const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_7NemjsReXaBOAqSIYr8z1g_ndCQs2ke';
+      const ORDER_TRACKING_KEY = 'hanuman_dhaba_order_tracking_v1';
+      const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+      let cloudOwner = false;
+      let cloudReady = false;
+      let orderRealtimeChannel = null;
+      let trackingInterval = null;
+
+      function getTrackedOrders() {
+        try { return JSON.parse(localStorage.getItem(ORDER_TRACKING_KEY) || '{}'); }
+        catch (_) { return {}; }
+      }
+      function saveTrackedOrder(id, token) {
+        const tracked = getTrackedOrders();
+        tracked[id] = token;
+        localStorage.setItem(ORDER_TRACKING_KEY, JSON.stringify(tracked));
+      }
+      function mapCloudOrder(row) {
+        const d = new Date(row.created_at);
+        return {
+          id: row.id, tableId: Number(row.table_id),
+          items: Array.isArray(row.items) ? row.items : [], notes: row.notes || '',
+          subtotal: Number(row.subtotal) || 0, cgst: Number(row.cgst) || 0,
+          sgst: Number(row.sgst) || 0, total: Number(row.total) || 0,
+          status: row.status || 'new',
+          createdAt: Number.isNaN(d.getTime()) ? 'Just now' : d.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})
+        };
+      }
+      function mapCloudReview(row) {
+        const d = new Date(row.created_at);
+        return {
+          id: row.id, tableId: Number(row.table_id), guestName: row.guest_name || 'Happy Guest',
+          taste: row.taste, service: row.service, ambiance: row.ambiance,
+          comment: row.comment || '', timestamp: Number.isNaN(d.getTime()) ? '' : d.toLocaleString()
+        };
+      }
+      async function refreshTrackedOrders() {
+        const tracked = getTrackedOrders();
+        const found = [];
+        for (const [id, token] of Object.entries(tracked)) {
+          const result = await supabaseClient.rpc('get_public_order', {p_order_id:id,p_public_token:token});
+          if (!result.error && result.data) found.push(mapCloudOrder(result.data));
+        }
+        if (!cloudOwner) appState.orders = found;
+        renderAll();
+      }
+      async function refreshCloudData() {
+        const menuResult = await supabaseClient.from('menu_items').select('*').order('sort_order',{ascending:true});
+        if (menuResult.error) throw menuResult.error;
+        appState.menu = (menuResult.data || []).map(row => ({
+          id:row.id,name:row.name,category:row.category,price:Number(row.price),
+          diet:row.diet || 'veg',badge:row.badge || '',art:row.art || 'curry',
+          available:!!row.available,desc:row.description || ''
+        }));
+        const tableResult = await supabaseClient.from('dining_tables')
+          .select(cloudOwner ? 'id,enabled,qr_key' : 'id,enabled').order('id',{ascending:true});
+        if (tableResult.error) throw tableResult.error;
+        const labels = new Map(TABLES.map(t => [t.id,t]));
+        const activeTables = (tableResult.data || []).filter(t => t.enabled).map(t => ({
+          ...(labels.get(Number(t.id)) || {id:Number(t.id),name:'Dining',icon:'🍽️'}),
+          id:Number(t.id),enabled:!!t.enabled,qrKey:t.qr_key || null
+        }));
+        TABLES.splice(0,TABLES.length,...activeTables);
+        const reviewResult = await supabaseClient.from('reviews').select('*').order('created_at',{ascending:false}).limit(30);
+        if (reviewResult.error) throw reviewResult.error;
+        appState.reviews = (reviewResult.data || []).map(mapCloudReview);
+        if (cloudOwner) {
+          const orderResult = await supabaseClient.from('orders').select('*').order('created_at',{ascending:false}).limit(250);
+          if (orderResult.error) throw orderResult.error;
+          appState.orders = (orderResult.data || []).map(mapCloudOrder);
+        } else {
+          await refreshTrackedOrders();
+        }
+        cloudReady = true;
+        updateSyncStatusBadge();
+        renderAll();
+      }
+      async function connectOwnerRealtime() {
+        if (orderRealtimeChannel) await supabaseClient.removeChannel(orderRealtimeChannel);
+        orderRealtimeChannel = supabaseClient.channel('hanuman-owner-orders')
+          .on('postgres_changes',{event:'*',schema:'public',table:'orders'},async () => {
+            if (!cloudOwner) return;
+            const result = await supabaseClient.from('orders').select('*').order('created_at',{ascending:false}).limit(250);
+            if (!result.error) {
+              const previousNew = appState.orders.filter(o => o.status === 'new').length;
+              appState.orders = (result.data || []).map(mapCloudOrder);
+              if (appState.orders.filter(o => o.status === 'new').length > previousNew) playTempleChime();
+              renderAll();
+            }
+          }).subscribe();
+      }
+      async function checkOwnerRole() {
+        const sessionResult = await supabaseClient.auth.getSession();
+        if (!sessionResult.data.session) return false;
+        const roleResult = await supabaseClient.rpc('is_owner');
+        return !roleResult.error && roleResult.data === true;
+      }
+      async function bootCloud() {
+        if (!window.supabase || !window.supabase.createClient) throw new Error('Supabase client library did not load.');
+        cloudOwner = await checkOwnerRole();
+        await refreshCloudData();
+        if (cloudOwner) await connectOwnerRealtime();
+        if (trackingInterval) clearInterval(trackingInterval);
+        trackingInterval = setInterval(() => {
+          if (!cloudOwner) refreshTrackedOrders().catch(console.warn);
+        },8000);
+        updateSyncStatusBadge();
+      }
+
+      loadStateFromStorage = function () {
+        appState = {menu:[],orders:[],reviews:[],orderCounter:1083};
+      };
+      saveStateToStorage = function (shouldRender = true) {
+        if (shouldRender) renderAll();
+      };
+      updateSyncStatusBadge = function () {
+        const badge = document.getElementById('header-sync-status');
+        const fbBadge = document.getElementById('fb-connection-badge');
+        if (badge) badge.textContent = cloudReady ? 'Live Sync • Supabase Cloud' : 'Connecting to Supabase…';
+        if (fbBadge) fbBadge.textContent = cloudReady ? 'Status: Supabase connected' : 'Mode: Connecting…';
+      };
+      getTableQrUrl = function (tableId) {
+        const base = window.location.href.split('?')[0].split('#')[0];
+        const table = getTable(tableId);
+        return table.qrKey ? base + '?table=' + tableId + '&key=' + encodeURIComponent(table.qrKey) : base + '?table=' + tableId;
+      };
+      parseUrlParams = function () {
+        const params = new URLSearchParams(window.location.search);
+        const tableId = Number(params.get('table'));
+        const key = params.get('key');
+        const table = TABLES.find(t => t.id === tableId);
+        if (table && key && table.qrKey && key === table.qrKey) {
+          uiState.selectedTable = tableId;
+          uiState.isTableLockedByQR = true;
+        } else {
+          uiState.isTableLockedByQR = false;
+        }
+        uiState.isOwnerAuthenticated = cloudOwner;
+        uiState.currentView = cloudOwner ? 'staff' : 'customer';
+      };
+      placeCustomerOrder = async function () {
+        const entries = Object.entries(uiState.cart).map(([id,qty]) => ({id:id,qty:Number(qty)})).filter(x => x.qty > 0);
+        if (!entries.length) return showToast('Please add at least one dish first.','orange');
+        const result = await supabaseClient.rpc('submit_order',{
+          p_table_id:uiState.selectedTable,p_items:entries,
+          p_notes:(document.getElementById('order-notes').value || '').trim()
+        });
+        if (result.error) return showToast(result.error.message || 'Could not send order.','red');
+        saveTrackedOrder(result.data.id,result.data.public_token);
+        appState.orders.unshift(mapCloudOrder(result.data));
+        uiState.cart = {};
+        document.getElementById('order-notes').value = '';
+        renderAll();
+        showToast('Order ' + result.data.id + ' sent to the kitchen!','emerald');
+        openBillModal(result.data.id);
+        refreshTrackedOrders().catch(console.warn);
+      };
+      async function ownerLoginFromForm() {
+        const email = (document.getElementById('owner-email-input').value || '').trim();
+        const password = document.getElementById('owner-pin-input').value || '';
+        const login = await supabaseClient.auth.signInWithPassword({email:email,password:password});
+        if (login.error) return showToast('Sign-in failed. Check your owner email and password.','red');
+        const role = await supabaseClient.rpc('is_owner');
+        if (role.error || role.data !== true) {
+          await supabaseClient.auth.signOut();
+          return showToast('This account is not authorized as an owner.','red');
+        }
+        cloudOwner = true;
+        uiState.isOwnerAuthenticated = true;
+        closeOwnerLoginModal();
+        await refreshCloudData();
+        await connectOwnerRealtime();
+        switchView('staff');
+        showToast('Owner dashboard unlocked securely.','emerald');
+      }
+      function installCloudActionHandlers() {
+        document.getElementById('owner-login-form').addEventListener('submit',async (e) => {
+          e.preventDefault(); e.stopImmediatePropagation(); await ownerLoginFromForm();
+        },true);
+        document.addEventListener('click',async (e) => {
+          const logout = e.target.closest('#owner-logout-btn');
+          if (logout) {
+            e.preventDefault(); e.stopImmediatePropagation();
+            await supabaseClient.auth.signOut();
+            cloudOwner = false; uiState.isOwnerAuthenticated = false; appState.orders = [];
+            if (orderRealtimeChannel) await supabaseClient.removeChannel(orderRealtimeChannel);
+            orderRealtimeChannel = null; switchView('customer'); return;
+          }
+          const advance = e.target.closest('[data-advance-order]');
+          if (advance) {
+            e.preventDefault(); e.stopImmediatePropagation();
+            const result = await supabaseClient.from('orders').update({status:advance.dataset.nextStatus}).eq('id',advance.dataset.advanceOrder);
+            if (result.error) showToast('Could not update order status.','red');
+            return;
+          }
+          const toggle = e.target.closest('[data-toggle-dish]');
+          if (toggle) {
+            e.preventDefault(); e.stopImmediatePropagation();
+            const dish = appState.menu.find(x => x.id === toggle.dataset.toggleDish);
+            if (!dish) return;
+            const result = await supabaseClient.from('menu_items').update({available:!dish.available}).eq('id',dish.id);
+            if (result.error) showToast('Could not update menu availability.','red');
+            else await refreshCloudData();
+            return;
+          }
+          const remove = e.target.closest('[data-delete-dish]');
+          if (remove) {
+            e.preventDefault(); e.stopImmediatePropagation();
+            const result = await supabaseClient.from('menu_items').delete().eq('id',remove.dataset.deleteDish);
+            if (result.error) showToast('Could not remove dish. It may be referenced by an order.','red');
+            else await refreshCloudData();
+          }
+        },true);
+        document.getElementById('add-dish-form').addEventListener('submit',async (e) => {
+          e.preventDefault(); e.stopImmediatePropagation();
+          const name = document.getElementById('new-dish-name').value.trim();
+          const description = document.getElementById('new-dish-desc').value.trim();
+          const payload = {
+            id:'dish_' + crypto.randomUUID(),name:name,
+            category:document.getElementById('new-dish-category').value,
+            price:Number(document.getElementById('new-dish-price').value),
+            diet:document.getElementById('new-dish-veg').value,
+            badge:document.getElementById('new-dish-badge').value.trim(),
+            art:document.getElementById('new-dish-art').value,
+            description:description,available:true,sort_order:Date.now()
+          };
+          if (!name || !description || !Number.isFinite(payload.price) || payload.price <= 0) return showToast('Enter a valid dish name, description and price.','red');
+          const result = await supabaseClient.from('menu_items').insert(payload);
+          if (result.error) showToast('Could not add dish. Check owner permissions.','red');
+          else { e.target.reset(); await refreshCloudData(); showToast('Dish added to the live menu.','emerald'); }
+        },true);
+        document.getElementById('customer-review-form').addEventListener('submit',async (e) => {
+          e.preventDefault(); e.stopImmediatePropagation();
+          const result = await supabaseClient.rpc('submit_review',{
+            p_table_id:uiState.selectedTable,
+            p_guest_name:(document.getElementById('review-guest-name').value || '').trim(),
+            p_taste:uiState.reviewRatings.taste,p_service:uiState.reviewRatings.service,
+            p_ambiance:uiState.reviewRatings.ambiance,
+            p_comment:(document.getElementById('review-comment').value || '').trim()
+          });
+          if (result.error) showToast('Could not submit review. Please try again.','red');
+          else { e.target.reset(); closeReviewModal(); await refreshCloudData(); showToast('Thank you for your review!','emerald'); }
+        },true);
+      }
+
       // ---------------------------------------------------------------------
       // 13. SAFE INITIALIZATION
       // ---------------------------------------------------------------------
-      function initApp() {
+      async function initApp() {
         try {
           loadStateFromStorage();
-          parseUrlParams();
           bindEvents();
+          installCloudActionHandlers();
+          await bootCloud();
+          parseUrlParams();
           switchView(uiState.currentView);
           updateSyncStatusBadge();
-          const savedFb = loadSavedFirebaseConfig();
-          if (savedFb) {
-            connectFirebaseRealtime(savedFb);
-          }
         } catch (err) {
-          console.error('Initialization recovery:', err);
+          console.error('Cloud initialization failed:',err);
+          showToast('Could not connect to the live ordering database. Please refresh.','red');
+          updateSyncStatusBadge();
         }
       }
 
