@@ -1349,6 +1349,42 @@
         box-shadow: none !important;
       }
     }
+
+    /* Mobile-first customer ordering and photo menu */
+    .dish-photo {
+      display:block; width:100%; height:100%; object-fit:cover;
+      background:#FDE68A;
+    }
+    .dish-art-box { height:190px; }
+    .qr-mobile-hint { margin-top:6px; font-size:12px; color:#FEF3C7; }
+    @media (max-width: 700px) {
+      .container { padding-left:12px; padding-right:12px; }
+      .header-inner { gap:8px; }
+      .header-actions { width:100%; justify-content:flex-start; margin-left:0; }
+      .customer-layout { grid-template-columns:minmax(0,1fr); gap:14px; }
+      .menu-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+      .dish-art-box { height:132px; }
+      .dish-body { padding:10px; }
+      .dish-name { font-size:14px; }
+      .dish-price { font-size:14px; }
+      .dish-footer { padding:0 10px 10px; flex-wrap:wrap; }
+      .dish-footer .btn { padding:8px 10px; }
+      .filter-panel { padding:10px; }
+      .filter-top { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+      .search-wrap { grid-column:1/-1; min-width:0; }
+      .filter-top button { width:100%; }
+      .cart-card { position:static; }
+      .cart-body { gap:12px; }
+      .table-grid-6 { grid-template-columns:repeat(3,minmax(0,1fr)); }
+      .hero-title { font-size:clamp(1.35rem,6vw,1.8rem); }
+      .hero-desc { font-size:13px; }
+      .qr-locked-card { align-items:flex-start; }
+    }
+    @media (max-width: 380px) {
+      .menu-grid { grid-template-columns:1fr; }
+      .dish-art-box { height:180px; }
+    }
+
   </style>
 </head>
 <body>
@@ -1485,7 +1521,7 @@
                 QR Verified: Table 1 &#8226; Bajrang
               </div>
               <div style="font-size:12px; color:rgba(254,243,199,0.85);">
-                Your orders, GST bill, and post-meal review are locked to this table.
+                You’re connected to this table. Browse the photo menu, add dishes to your cart, and tap “Send Order” to order from your phone.
               </div>
             </div>
           </div>
@@ -2511,6 +2547,19 @@
       // ---------------------------------------------------------------------
       // 4. PURE-SVG CUSTOM DISH ARTWORK (CRISP & OFFLINE-SAFE)
       // ---------------------------------------------------------------------
+
+      function getDishPhotoUrl(dish) {
+        const photos = {
+          thali: 'https://images.unsplash.com/photo-1546833999-b9f581a1996d?auto=format&fit=crop&w=900&q=85',
+          curry: 'https://images.unsplash.com/photo-1585937421612-70a008356fbe?auto=format&fit=crop&w=900&q=85',
+          tandoor: 'https://images.unsplash.com/photo-1567188040759-fb8a883dc6d8?auto=format&fit=crop&w=900&q=85',
+          chaat: 'https://images.unsplash.com/photo-1601050690597-df0568f70950?auto=format&fit=crop&w=900&q=85',
+          lassi: 'https://images.unsplash.com/photo-1570197788417-0e82375c9371?auto=format&fit=crop&w=900&q=85',
+          sweet: 'https://images.unsplash.com/photo-1605197161470-5d7b7f2d8c7b?auto=format&fit=crop&w=900&q=85'
+        };
+        return photos[dish.art] || photos.curry;
+      }
+
       function renderDishIllustrationSVG(artType, dishName) {
         const label = escapeHtml(dishName);
         const themes = {
@@ -3158,7 +3207,7 @@
             <article class="dish-card ${soldOut ? 'sold-out' : ''}">
               <div>
                 <div class="dish-art-box">
-                  ${renderDishIllustrationSVG(dish.art, dish.name)}
+                  <img class="dish-photo" src="${getDishPhotoUrl(dish)}" alt="${escapeHtml(dish.name)}" loading="lazy" onerror="this.replaceWith(document.createRange().createContextualFragment(renderDishIllustrationSVG('${'${'}dish.art}', '${'${'}dish.name.replace(/'/g, '')}')))">
                   <span class="dish-cat-pill">${escapeHtml(dish.category)}</span>
                   <span class="dish-diet-pill ${isJain ? 'diet-jain' : 'diet-veg'}">
                     ${isJain ? '&#128992; JAIN / VEG' : '&#128994; PURE VEG'}
@@ -3533,7 +3582,7 @@
             <div class="inventory-item">
               <div style="display:flex; align-items:center; gap:10px; min-width:0;">
                 <div style="width:62px; height:46px; border-radius:8px; overflow:hidden; flex-shrink:0; border:1px solid #F59E0B;">
-                  ${renderDishIllustrationSVG(dish.art, dish.name)}
+                  <img class="dish-photo" src="${getDishPhotoUrl(dish)}" alt="${escapeHtml(dish.name)}" loading="lazy">
                 </div>
                 <div style="min-width:0;">
                   <div style="display:flex; align-items:center; gap:5px;">
