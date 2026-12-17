@@ -4148,11 +4148,16 @@
       placeCustomerOrder = async function () {
         const entries = Object.entries(uiState.cart).map(([id,qty]) => ({id:id,qty:Number(qty)})).filter(x => x.qty > 0);
         if (!entries.length) return showToast('Please add at least one dish first.','orange');
+        const selectedTable = TABLES.find(t => Number(t.id) === Number(uiState.selectedTable));
+        const qrKey = selectedTable && selectedTable.qrKey;
+        if (!qrKey) return showToast('This table QR is not verified. Please scan the QR code placed on your table.','red');
         const result = await supabaseClient.rpc('submit_order',{
-          p_table_id:uiState.selectedTable,p_items:entries,
+          p_table_id:uiState.selectedTable,
+          p_qr_key:qrKey,
+          p_items:entries,
           p_notes:(document.getElementById('order-notes').value || '').trim()
         });
-        if (result.error) return showToast(result.error.message || 'Could not send order.','red');
+        if (result.error) return showToast(result.error.message || 'Could not send order. Please try again.','red');
         saveTrackedOrder(result.data.id,result.data.public_token);
         appState.orders.unshift(mapCloudOrder(result.data));
         uiState.cart = {};
