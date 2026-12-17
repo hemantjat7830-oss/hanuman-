@@ -3207,7 +3207,7 @@
             <article class="dish-card ${soldOut ? 'sold-out' : ''}">
               <div>
                 <div class="dish-art-box">
-                  <img class="dish-photo" src="${getDishPhotoUrl(dish)}" alt="${escapeHtml(dish.name)}" loading="lazy" onerror="this.replaceWith(document.createRange().createContextualFragment(renderDishIllustrationSVG('${'${'}dish.art}', '${'${'}dish.name.replace(/'/g, '')}')))">
+                  <img class="dish-photo" data-dish-id="${escapeHtml(dish.id)}" src="${getDishPhotoUrl(dish)}" alt="${escapeHtml(dish.name)}" loading="lazy">
                   <span class="dish-cat-pill">${escapeHtml(dish.category)}</span>
                   <span class="dish-diet-pill ${isJain ? 'diet-jain' : 'diet-veg'}">
                     ${isJain ? '&#128992; JAIN / VEG' : '&#128994; PURE VEG'}
@@ -3240,6 +3240,16 @@
             </article>
           `;
         }).join('');
+
+        // Use a real listener for failed remote photos; the previous inline
+        // handler embedded literal template placeholders.
+        grid.querySelectorAll('img.dish-photo').forEach(img => {
+          img.addEventListener('error', () => {
+            const dish = appState.menu.find(item => String(item.id) === img.dataset.dishId);
+            const fallback = renderDishIllustrationSVG(dish ? dish.art : 'curry', dish ? dish.name : 'Menu item');
+            img.replaceWith(document.createRange().createContextualFragment(fallback));
+          }, { once: true });
+        });
       }
 
       function renderCustomerCart() {
