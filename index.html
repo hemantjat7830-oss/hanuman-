@@ -1796,6 +1796,12 @@
             </div>
 
             <div>
+              <label for="new-dish-image" class="form-label">Dish Photo URL (optional)</label>
+              <input id="new-dish-image" type="url" class="input-field" placeholder="https://... image link">
+              <small style="color:var(--dhaba-muted);">Paste a direct image link. You can change it later from menu inventory.</small>
+            </div>
+
+            <div>
               <label for="new-dish-desc" class="form-label">Description *</label>
               <textarea id="new-dish-desc" rows="2" required class="input-field"
                 placeholder="Slow-cooked in earthen handi with aromatic Indian spices &amp; pure desi ghee..."></textarea>
@@ -2557,7 +2563,7 @@
           lassi: 'https://images.unsplash.com/photo-1570197788417-0e82375c9371?auto=format&fit=crop&w=900&q=85',
           sweet: 'https://images.unsplash.com/photo-1605197161470-5d7b7f2d8c7b?auto=format&fit=crop&w=900&q=85'
         };
-        return photos[dish.art] || photos.curry;
+        return dish.imageUrl || photos[dish.art] || photos.curry;
       }
 
       function renderDishIllustrationSVG(artType, dishName) {
@@ -3608,6 +3614,7 @@
               </div>
 
               <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+                <button type="button" data-edit-dish="${escapeHtml(dish.id)}" class="btn btn-outline btn-sm">Edit</button>
                 <button type="button" data-toggle-dish="${escapeHtml(dish.id)}" class="btn btn-sm"
                   style="background:${dish.available ? '#DCFCE7' : '#FEE2E2'}; color:${dish.available ? '#166534' : '#991B1B'}; border:1px solid ${dish.available ? '#22C55E' : '#EF4444'};">
                   ${dish.available ? '&#10003; In Stock' : '&#10005; Sold Out'}
@@ -4066,7 +4073,7 @@
         if (menuResult.error) throw menuResult.error;
         appState.menu = (menuResult.data || []).map(row => ({
           id:row.id,name:row.name,category:row.category,price:Number(row.price),
-          diet:row.diet || 'veg',badge:row.badge || '',art:row.art || 'curry',
+          diet:row.diet || 'veg',badge:row.badge || '',art:row.art || 'curry',imageUrl:row.image_url || '',
           available:!!row.available,desc:row.description || ''
         }));
         const tableResult = await supabaseClient.from('dining_tables')
@@ -4217,6 +4224,27 @@
             if (result.error) showToast('Could not update order status.','red');
             return;
           }
+          const edit = e.target.closest('[data-edit-dish]');
+          if (edit) {
+            e.preventDefault(); e.stopImmediatePropagation();
+            const dish = appState.menu.find(x => x.id === edit.dataset.editDish);
+            if (!dish) return;
+            const name = window.prompt('Dish name:', dish.name);
+            if (name === null) return;
+            const priceText = window.prompt('Dish price in rupees:', String(dish.price));
+            if (priceText === null) return;
+            const price = Number(priceText);
+            if (!name.trim() || !Number.isFinite(price) || price <= 0) return showToast('Enter a valid dish name and price.','red');
+            const imageUrl = window.prompt('Direct photo URL (leave blank to keep current photo):', dish.imageUrl || '');
+            if (imageUrl === null) return;
+            if (imageUrl.trim() && !/^https:\/\//i.test(imageUrl.trim())) return showToast('Photo URL must start with https://','red');
+            const update = {name:name.trim(),price:Math.round(price)};
+            if (imageUrl.trim()) update.image_url = imageUrl.trim();
+            const result = await supabaseClient.from('menu_items').update(update).eq('id',dish.id);
+            if (result.error) showToast('Could not update dish. Check owner permissions.','red');
+            else { await refreshCloudData(); showToast('Dish details updated on the live menu.','emerald'); }
+            return;
+          }
           const toggle = e.target.closest('[data-toggle-dish]');
           if (toggle) {
             e.preventDefault(); e.stopImmediatePropagation();
@@ -4246,6 +4274,7 @@
             diet:document.getElementById('new-dish-veg').value,
             badge:document.getElementById('new-dish-badge').value.trim(),
             art:document.getElementById('new-dish-art').value,
+            image_url:(document.getElementById('new-dish-image').value || '').trim() || null,
             description:description,available:true,sort_order:Date.now()
           };
           if (!name || !description || !Number.isFinite(payload.price) || payload.price <= 0) return showToast('Enter a valid dish name, description and price.','red');
