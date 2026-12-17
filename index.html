@@ -4215,6 +4215,91 @@
         switchView('staff');
         showToast('Owner dashboard unlocked securely.','emerald');
       }
+      function closeDishEditor() {
+        const overlay = document.getElementById('dish-edit-overlay');
+        if (overlay) overlay.remove();
+      }
+
+      function openDishEditor(dish) {
+        closeDishEditor();
+        const overlay = document.createElement('div');
+        overlay.id = 'dish-edit-overlay';
+        overlay.style.cssText = 'position:fixed;inset:0;z-index:10050;background:rgba(35,20,10,.62);backdrop-filter:blur(7px);display:grid;place-items:center;padding:16px;';
+        const photo = dish.imageUrl || getDishPhotoUrl(dish);
+        overlay.innerHTML = `
+          <section role="dialog" aria-modal="true" aria-labelledby="dish-edit-title" style="width:min(100%,520px);max-height:90vh;overflow:auto;background:linear-gradient(145deg,#fffdf7,#fff7e6);border:1px solid #f3d59a;border-radius:24px;box-shadow:0 24px 80px rgba(0,0,0,.3);padding:22px;">
+            <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:18px;">
+              <div>
+                <div style="font-size:11px;font-weight:900;letter-spacing:.14em;text-transform:uppercase;color:#b45309;">Menu studio</div>
+                <h2 id="dish-edit-title" style="font-family:Georgia,serif;font-size:25px;font-weight:800;color:#542b16;margin:4px 0 0;">Edit dish</h2>
+                <p style="font-size:12px;color:#8b6b55;margin-top:4px;">Update details and give this dish its own photo.</p>
+              </div>
+              <button type="button" data-editor-close aria-label="Close editor" style="width:38px;height:38px;border:0;border-radius:50%;background:#f7e8ce;color:#6b3b1f;font-size:22px;cursor:pointer;">&times;</button>
+            </div>
+            <form id="dish-edit-form" style="display:grid;gap:13px;">
+              <div style="display:grid;grid-template-columns:116px 1fr;gap:14px;align-items:center;background:#fff;border:1px solid #f1dfbd;border-radius:16px;padding:12px;">
+                <img id="dish-edit-preview" src="${escapeHtml(photo)}" alt="Dish photo preview" style="width:116px;height:100px;object-fit:cover;border-radius:12px;background:#f4e7cf;">
+                <div>
+                  <div style="font-size:13px;font-weight:800;color:#542b16;margin-bottom:7px;">Dish photo</div>
+                  <label for="dish-edit-file" style="display:inline-flex;align-items:center;gap:7px;padding:10px 13px;border-radius:11px;background:#8b451f;color:#fff;font-size:12px;font-weight:800;cursor:pointer;">📷 Choose photo</label>
+                  <input id="dish-edit-file" type="file" accept="image/jpeg,image/png,image/webp,image/gif" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;">
+                  <div id="dish-edit-file-name" style="font-size:11px;color:#92765e;margin-top:7px;">JPG, PNG, WEBP or GIF · Max 5 MB</div>
+                </div>
+              </div>
+              <div>
+                <label for="dish-edit-name" style="display:block;font-size:12px;font-weight:800;color:#6b3b1f;margin-bottom:5px;">Dish name</label>
+                <input id="dish-edit-name" required maxlength="100" value="${escapeHtml(dish.name)}" style="width:100%;box-sizing:border-box;border:1px solid #e8cda0;border-radius:11px;padding:12px;background:#fff;font:inherit;color:#422818;">
+              </div>
+              <div>
+                <label for="dish-edit-price" style="display:block;font-size:12px;font-weight:800;color:#6b3b1f;margin-bottom:5px;">Price (₹)</label>
+                <input id="dish-edit-price" type="number" min="1" max="50000" required value="${Number(dish.price)||0}" style="width:100%;box-sizing:border-box;border:1px solid #e8cda0;border-radius:11px;padding:12px;background:#fff;font:inherit;color:#422818;">
+              </div>
+              <div style="display:flex;gap:9px;justify-content:flex-end;padding-top:4px;">
+                <button type="button" data-editor-close style="padding:11px 16px;border:1px solid #e6cfaa;border-radius:11px;background:#fff;color:#70452a;font-weight:800;cursor:pointer;">Cancel</button>
+                <button id="dish-edit-save" type="submit" style="padding:11px 18px;border:0;border-radius:11px;background:linear-gradient(135deg,#b45309,#e99b24);color:#fff;font-weight:900;box-shadow:0 5px 14px rgba(180,83,9,.22);cursor:pointer;">Save changes</button>
+              </div>
+            </form>
+          </section>`;
+        document.body.appendChild(overlay);
+        const fileInput = overlay.querySelector('#dish-edit-file');
+        fileInput.addEventListener('change', () => {
+          const file = fileInput.files && fileInput.files[0];
+          if (!file) return;
+          if (!['image/jpeg','image/png','image/webp','image/gif'].includes(file.type) || file.size > 5*1024*1024) {
+            fileInput.value = '';
+            showToast('Choose JPG, PNG, WEBP or GIF up to 5 MB.','red');
+            return;
+          }
+          overlay.querySelector('#dish-edit-preview').src = URL.createObjectURL(file);
+          overlay.querySelector('#dish-edit-file-name').textContent = file.name;
+        });
+        overlay.addEventListener('click', e => {
+          if (e.target === overlay || e.target.closest('[data-editor-close]')) closeDishEditor();
+        });
+        overlay.querySelector('#dish-edit-form').addEventListener('submit', async e => {
+          e.preventDefault();
+          const name = overlay.querySelector('#dish-edit-name').value.trim();
+          const price = Number(overlay.querySelector('#dish-edit-price').value);
+          if (!name || !Number.isFinite(price) || price <= 0) return showToast('Enter a valid dish name and price.','red');
+          const save = overlay.querySelector('#dish-edit-save');
+          save.disabled = true;
+          save.textContent = 'Saving…';
+          const update = {name,price:Math.round(price)};
+          try {
+            if (fileInput.files && fileInput.files[0]) update.image_url = await uploadMenuPhoto(fileInput.files[0], dish.imageUrl || '');
+            const result = await supabaseClient.from('menu_items').update(update).eq('id',dish.id);
+            if (result.error) throw result.error;
+            closeDishEditor();
+            await refreshCloudData();
+            showToast('Dish details and photo updated on the live menu.','emerald');
+          } catch (err) {
+            save.disabled = false;
+            save.textContent = 'Save changes';
+            showToast(err.message || 'Could not update dish. Please try again.','red');
+          }
+        });
+      }
+
       function installCloudActionHandlers() {
         const resetDemo = document.getElementById('reset-demo-btn');
         if (resetDemo) resetDemo.style.display = 'none';
@@ -4242,26 +4327,7 @@
             e.preventDefault(); e.stopImmediatePropagation();
             const dish = appState.menu.find(x => x.id === edit.dataset.editDish);
             if (!dish) return;
-            const name = window.prompt('Dish name:', dish.name);
-            if (name === null) return;
-            const priceText = window.prompt('Dish price in rupees:', String(dish.price));
-            if (priceText === null) return;
-            const price = Number(priceText);
-            if (!name.trim() || !Number.isFinite(price) || price <= 0) return showToast('Enter a valid dish name and price.','red');
-            const update = {name:name.trim(),price:Math.round(price)};
-            const picker = document.createElement('input');
-            picker.type = 'file'; picker.accept = 'image/jpeg,image/png,image/webp,image/gif';
-            if (window.confirm('Choose a replacement photo from your gallery or computer?')) {
-              picker.click();
-              await new Promise(resolve => { picker.onchange = resolve; picker.oncancel = resolve; });
-              if (picker.files && picker.files[0]) {
-                try { update.image_url = await uploadMenuPhoto(picker.files[0], dish.imageUrl || ''); }
-                catch (err) { return showToast(err.message || 'Photo upload failed.','red'); }
-              }
-            }
-            const result = await supabaseClient.from('menu_items').update(update).eq('id',dish.id);
-            if (result.error) showToast('Could not update dish. Check owner permissions.','red');
-            else { await refreshCloudData(); showToast('Dish details updated on the live menu.','emerald'); }
+            openDishEditor(dish);
             return;
           }
           const toggle = e.target.closest('[data-toggle-dish]');
