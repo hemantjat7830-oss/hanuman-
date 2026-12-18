@@ -3375,23 +3375,19 @@
         if (!container) return;
 
         container.innerHTML = appState.reviews.slice(0, 6).map(rev => {
-          const tbl = getTable(rev.tableId);
           const stars = '&#9733;'.repeat(Math.min(5, Math.max(1, Number(rev.taste) || 5)));
           return `
             <div class="review-tile">
               <div>
                 <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:4px;">
-                  <span style="font-size:11px; font-weight:800; color:var(--dhaba-terracotta);">
-                    ${tbl.icon} Table ${tbl.id} (${escapeHtml(tbl.name)})
-                  </span>
+                  <span style="font-size:11px; font-weight:800; color:var(--dhaba-terracotta);">Verified guest review</span>
                   <span style="color:#D97706; font-size:12px; font-weight:800;">${stars}</span>
                 </div>
                 <p style="font-size:12px; color:var(--dhaba-ink); font-style:italic;">
                   &#8220;${escapeHtml(rev.comment)}&#8221;
                 </p>
               </div>
-              <div style="padding-top:6px; border-top:1px solid #FDE68A; display:flex; justify-content:space-between; font-size:11px; color:var(--dhaba-muted);">
-                <strong style="color:var(--dhaba-wood);">&#8212; ${escapeHtml(rev.guestName)}</strong>
+              <div style="padding-top:6px; border-top:1px solid #FDE68A; font-size:11px; color:var(--dhaba-muted);">
                 <span>${escapeHtml(rev.timestamp)}</span>
               </div>
             </div>
@@ -4100,9 +4096,15 @@
           }));
           TABLES.splice(0,TABLES.length,...activeTables);
         }
-        const reviewResult = await supabaseClient.from('reviews').select('*').order('created_at',{ascending:false}).limit(30);
-        if (reviewResult.error) throw reviewResult.error;
-        appState.reviews = (reviewResult.data || []).map(mapCloudReview);
+        if (cloudOwner) {
+          const reviewResult = await supabaseClient.from('reviews').select('*').order('created_at',{ascending:false}).limit(30);
+          if (reviewResult.error) throw reviewResult.error;
+          appState.reviews = (reviewResult.data || []).map(mapCloudReview);
+        } else {
+          const reviewResult = await supabaseClient.rpc('get_public_reviews');
+          if (reviewResult.error) throw reviewResult.error;
+          appState.reviews = (Array.isArray(reviewResult.data) ? reviewResult.data : []).map(row => mapCloudReview(row));
+        }
         if (cloudOwner) {
           const orderResult = await supabaseClient.from('orders').select('*').order('created_at',{ascending:false}).limit(250);
           if (orderResult.error) throw orderResult.error;
