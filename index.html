@@ -4089,15 +4089,17 @@
           diet:row.diet || 'veg',badge:row.badge || '',art:row.art || 'curry',imageUrl:row.image_url || '',
           available:!!row.available,desc:row.description || ''
         }));
-        const tableResult = await supabaseClient.from('dining_tables')
-          .select('id,enabled,qr_key').order('id',{ascending:true});
-        if (tableResult.error) throw tableResult.error;
-        const labels = new Map(TABLES.map(t => [t.id,t]));
-        const activeTables = (tableResult.data || []).filter(t => t.enabled).map(t => ({
-          ...(labels.get(Number(t.id)) || {id:Number(t.id),name:'Dining',icon:'🍽️'}),
-          id:Number(t.id),enabled:!!t.enabled,qrKey:t.qr_key || null
-        }));
-        TABLES.splice(0,TABLES.length,...activeTables);
+        if (cloudOwner) {
+          const tableResult = await supabaseClient.from('dining_tables')
+            .select('id,enabled,qr_key').order('id',{ascending:true});
+          if (tableResult.error) throw tableResult.error;
+          const labels = new Map(TABLES.map(t => [t.id,t]));
+          const activeTables = (tableResult.data || []).filter(t => t.enabled).map(t => ({
+            ...(labels.get(Number(t.id)) || {id:Number(t.id),name:'Dining',icon:'🍽️'}),
+            id:Number(t.id),enabled:!!t.enabled,qrKey:t.qr_key || null
+          }));
+          TABLES.splice(0,TABLES.length,...activeTables);
+        }
         const reviewResult = await supabaseClient.from('reviews').select('*').order('created_at',{ascending:false}).limit(30);
         if (reviewResult.error) throw reviewResult.error;
         appState.reviews = (reviewResult.data || []).map(mapCloudReview);
@@ -4161,12 +4163,16 @@
         const table = getTable(tableId);
         return table.qrKey ? base + '?table=' + tableId + '&key=' + encodeURIComponent(table.qrKey) : base + '?table=' + tableId;
       };
-      parseUrlParams = function () {
+      parseUrlParams = async function () {
         const params = new URLSearchParams(window.location.search);
         const tableId = Number(params.get('table'));
         const key = params.get('key');
-        const table = TABLES.find(t => t.id === tableId);
-        if (table && key && table.qrKey && key === table.qrKey) {
+        let verified = false;
+        if (!cloudOwner && Number.isInteger(tableId) && tableId >= 1 && tableId <= 6 && key) {
+          const check = await supabaseClient.rpc('get_public_table',{p_table_id:tableId,p_qr_key:key});
+          verified = !check.error && check.data === true;
+        }
+        if (verified) {
           uiState.selectedTable = tableId;
           uiState.isTableLockedByQR = true;
         } else {
@@ -4178,9 +4184,9 @@
       placeCustomerOrder = async function () {
         const entries = Object.entries(uiState.cart).map(([id,qty]) => ({id:id,qty:Number(qty)})).filter(x => x.qty > 0);
         if (!entries.length) return showToast('Please add at least one dish first.','orange');
-        const selectedTable = TABLES.find(t => Number(t.id) === Number(uiState.selectedTable));
-        const qrKey = selectedTable && selectedTable.qrKey;
-        if (!qrKey) return showToast('This table QR is not verified. Please scan the QR code placed on your table.','red');
+        const params = new URLSearchParams(window.location.search);
+        const qrKey = params.get('key');
+        if (!uiState.isTableLockedByQR || !qrKey) return showToast('This table QR is not verified. Please scan the QR code placed on your table.','red');
         const result = await supabaseClient.rpc('submit_order',{
           p_table_id:uiState.selectedTable,
           p_qr_key:qrKey,
