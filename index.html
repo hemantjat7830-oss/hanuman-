@@ -4377,8 +4377,15 @@
         },true);
         document.getElementById('customer-review-form').addEventListener('submit',async (e) => {
           e.preventDefault(); e.stopImmediatePropagation();
+          const reviewParams = new URLSearchParams(window.location.search);
+          const reviewQrKey = reviewParams.get('key');
+          if (!uiState.isTableLockedByQR || !reviewQrKey) {
+            showToast('Please scan the QR code placed on your table to submit a review.','red');
+            return;
+          }
           const result = await supabaseClient.rpc('submit_review',{
             p_table_id:uiState.selectedTable,
+            p_qr_key:reviewQrKey,
             p_guest_name:(document.getElementById('review-guest-name').value || '').trim(),
             p_taste:uiState.reviewRatings.taste,p_service:uiState.reviewRatings.service,
             p_ambiance:uiState.reviewRatings.ambiance,
