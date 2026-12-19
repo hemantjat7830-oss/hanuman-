@@ -3197,6 +3197,11 @@
 
       function renderCustomerMenu() {
         const grid = document.getElementById('customer-menu-grid');
+        // Keep already-loaded dish image elements alive when cart quantities change.
+        // Replacing the whole menu markup otherwise makes the browser reload every photo.
+        const existingPhotos = new Map(
+          Array.from(grid.querySelectorAll('img.dish-photo')).map(img => [img.dataset.dishId, img])
+        );
         const query = (document.getElementById('menu-search').value || '').trim().toLowerCase();
 
         const filtered = appState.menu.filter(dish => {
@@ -3260,9 +3265,16 @@
           `;
         }).join('');
 
-        // Use a real listener for failed remote photos; the previous inline
-        // handler embedded literal template placeholders.
+        // Reuse the previous image DOM nodes so a cart-only update never
+        // resets their loading state or flashes the photos.
         grid.querySelectorAll('img.dish-photo').forEach(img => {
+          const previous = existingPhotos.get(img.dataset.dishId);
+          if (previous && previous.getAttribute('src') === img.getAttribute('src')) {
+            img.replaceWith(previous);
+            return;
+          }
+
+          // Attach the fallback handler only to genuinely new or changed photos.
           img.addEventListener('error', () => {
             const dish = appState.menu.find(item => String(item.id) === img.dataset.dishId);
             const fallback = renderDishIllustrationSVG(dish ? dish.art : 'curry', dish ? dish.name : 'Menu item');
